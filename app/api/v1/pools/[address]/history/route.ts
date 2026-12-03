@@ -10,8 +10,8 @@ import { fail, mapErrorToResponse, ok } from "@/lib/api/response";
 import { buildPoolHistory } from "@/lib/survival/cohorts";
 import { loadRegistry, registerPool, saveRegistry } from "@/lib/survival/registry";
 import { appendSnapshot, readAllSnapshots } from "@/lib/store/local-snapshots";
-import { scorePool } from "@/lib/analytics";
-import { computeTurnover } from "@/lib/analytics/vqs";
+import { emptyPeerGroup, scorePoolCanonical } from "@/lib/analytics/score-service";
+import { getCanonicalPeerGroup } from "@/lib/pools/load-pools";
 
 const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -34,12 +34,15 @@ export async function GET(
       const pool = normalizePool(res.data.data, res.source, res.fetchedAt);
       const { record: fresh } = registerPool(registry, pool, new Date().toISOString());
       record = fresh;
-      const scores = scorePool(pool, {
-        peerTurnovers: [computeTurnover(pool.volume24hUsd, pool.reserveUsd)].filter(
-          (t): t is number => t !== null,
-        ),
-        sourceKind: "live",
-      });
+      // Seed snapshot scored against the canonical peer group (v1.1.0) —
+      // never the singleton [own turnover] that forced VQS to 50.0.
+      let peerGroup;
+      try {
+        peerGroup = await getCanonicalPeerGroup();
+      } catch {
+        peerGroup = emptyPeerGroup(pool.fetchedAt);
+      }
+      const scores = scorePoolCanonical(pool, peerGroup, { sourceKind: "live" });
       await appendSnapshot({
         kind: "pool_snapshot",
         address: pool.address,

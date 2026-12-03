@@ -16,6 +16,14 @@ export async function GET(req: NextRequest) {
     return ok(
       {
         pools: loaded.pools.map((p) => ({ ...p.pool, scores: p.scores })),
+        // Canonical peer group every score above was computed against
+        // (v1.1.0) — same group the detail route uses for the same pool.
+        peerGroup: {
+          id: loaded.peerGroup.id,
+          query: loaded.peerGroup.query,
+          bucket: loaded.peerGroup.bucket,
+          size: loaded.peerGroup.size,
+        },
         fallbackReason: loaded.fallbackReason ?? null,
       },
       loaded.source,

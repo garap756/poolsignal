@@ -13,8 +13,9 @@ import {
   parseOhlcvRows,
   type NormalizedPool,
 } from "../coingecko/adapter";
-import { scorePool } from "../analytics";
+import { emptyPeerGroup, scorePoolCanonical } from "../analytics/score-service";
 import { computeTurnover } from "../analytics/vqs";
+import { getCanonicalPeerGroup } from "../pools/load-pools";
 import {
   ageBucket,
   buildSurvivalSummary,
@@ -99,7 +100,15 @@ export async function buildEvidenceBundle(
     poolSource = res.source;
     poolFetchedAt = res.fetchedAt;
     // Seed one snapshot so this research run is itself traceable.
-    const scores = scorePool(pool, { sourceKind: "live" });
+    // Scored against the canonical peer group (v1.1.0) like every other
+    // path — the old code scored with no peers at all (VQS null).
+    let seedGroup;
+    try {
+      seedGroup = await getCanonicalPeerGroup();
+    } catch {
+      seedGroup = emptyPeerGroup(pool.fetchedAt);
+    }
+    const scores = scorePoolCanonical(pool, seedGroup, { sourceKind: "live" });
     await appendSnapshot({
       kind: "pool_snapshot",
       address: pool.address,
@@ -124,10 +133,16 @@ export async function buildEvidenceBundle(
     ohlcvPresent = 0;
   }
 
-  // Peer turnovers from every tracked pool's latest state.
-  const peerTurnovers = Object.values(registry)
-    .map((r) => computeTurnover(r.latestVolume24hUsd, r.latestReserveUsd))
-    .filter((t): t is number => t !== null);
+  // Peer group: the SAME canonical discovery cohort every other path
+  // uses (v1.1.0). Before, research scored against all *tracked* pools in
+  // the local registry — a third, different peer set — so research MQS/VQS
+  // disagreed with Discover and detail for the same pool.
+  let peerGroup;
+  try {
+    peerGroup = await getCanonicalPeerGroup();
+  } catch {
+    peerGroup = emptyPeerGroup(poolFetchedAt);
+  }
 
   // Reserve change over the observed snapshots (null with < 2 points).
   let reserveChange24hPct: number | null = null;
@@ -142,9 +157,8 @@ export async function buildEvidenceBundle(
     }
   }
 
-  const scores = scorePool(pool, {
+  const scores = scorePoolCanonical(pool, peerGroup, {
     hourlyVolumesUsd,
-    peerTurnovers,
     ohlcvPointsPresent: ohlcvPresent,
     ohlcvPointsRequested: 24,
     reserveChange24hPct,

@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { loadNewPools, loadTrendingPools } from "@/lib/pools/load-pools";
+import { FORMULA_VERSION } from "@/lib/analytics";
 import { DataBadge, ScoreCell, fmtPct, fmtUsd } from "./components/ui-bits";
 
 
@@ -59,7 +60,7 @@ export default async function CommandCenter() {
           label="Top MQS"
           value={topMqs[0] ? `${topMqs[0].scores.mqs.value?.toFixed(1)} — ${topMqs[0].pool.name}` : "n/a"}
         />
-        <Stat label="Formula version" value="1.0.0" />
+        <Stat label="Formula version" value={FORMULA_VERSION} />
       </section>
 
       <section>
@@ -91,8 +92,13 @@ export default async function CommandCenter() {
           <span className="text-positive">LHS</span> — Liquidity Health (0–100): reserve depth,
           price stability, age. <span className="text-positive">MQS</span> — Market Quality
           composite. <span className="text-warning">Hype Gap</span> — price momentum minus
-          liquidity confirmation; positive means price is running ahead of liquidity. Scores
-          show <span className="font-mono">n/a</span> when data is insufficient — PoolSignal
+          liquidity confirmation; positive means price is running ahead of liquidity.{" "}
+          <span className="text-positive">VQS</span> is a percentile: the pool&apos;s turnover
+          ranked against the canonical peer group of the {fresh.peerGroup.size} newest
+          Solana pools (group{" "}
+          <span className="font-mono">{fresh.peerGroup.id}</span>, bucket{" "}
+          {fresh.peerGroup.bucket} UTC). Scores show{" "}
+          <span className="font-mono">n/a</span> when data is insufficient — PoolSignal
           never invents a zero.
         </p>
       </section>
@@ -147,9 +153,9 @@ function PoolTable({ pools }: { pools: Awaited<ReturnType<typeof loadNewPools>>[
               <td className="px-3 py-2 text-right font-mono">{fmtUsd(pool.reserveUsd)}</td>
               <td className="px-3 py-2 text-right font-mono">{fmtUsd(pool.volume24hUsd)}</td>
               <td className="px-3 py-2 text-right font-mono">{fmtPct(pool.priceChange24hPct)}</td>
-              <ScoreCell value={scores.lhs.value} label="LHS" />
-              <ScoreCell value={scores.mqs.value} label="MQS" />
-              <ScoreCell value={scores.hypeGap.value} label="Hype Gap" />
+              <ScoreCell value={scores.lhs.value} label="LHS" title={scores.lhs.reason} />
+              <ScoreCell value={scores.mqs.value} label="MQS" title={scores.mqs.reason} />
+              <ScoreCell value={scores.hypeGap.value} label="Hype Gap" title={scores.hypeGap.reason} />
             </tr>
           ))}
         </tbody>

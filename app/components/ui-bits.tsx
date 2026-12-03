@@ -38,9 +38,9 @@ export function DataBadge({ kind, source, fetchedAt }: { kind: "live" | "mock"; 
   );
 }
 
-export function ScoreCell({ value, label }: { value: number | null | undefined; label: string }) {
+export function ScoreCell({ value, label, title }: { value: number | null | undefined; label: string; title?: string }) {
   return (
-    <td className="px-3 py-2 text-right">
+    <td className="px-3 py-2 text-right" title={title ?? (value === null || value === undefined ? "insufficient data" : undefined)}>
       <span className={`font-mono font-semibold ${scoreTone(value)}`}>{fmtScore(value)}</span>
       <span className="block text-[10px] uppercase tracking-wide text-muted">{label}</span>
     </td>

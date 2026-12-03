@@ -5,8 +5,9 @@ import {
   parseOhlcvRows,
 } from "@/lib/coingecko/adapter";
 import { connection } from "next/server";
-import { scorePool } from "@/lib/analytics";
-import { computeTurnover } from "@/lib/analytics/vqs";
+import { scorePoolCanonical } from "@/lib/analytics/score-service";
+import { getCanonicalPeerGroup } from "@/lib/pools/load-pools";
+import { emptyPeerGroup } from "@/lib/analytics/score-service";
 import { fail, mapErrorToResponse, ok } from "@/lib/api/response";
 import { appendSnapshot } from "@/lib/store/local-snapshots";
 
@@ -30,11 +31,19 @@ export async function GET(
     const pool = normalizePool(poolRes.data.data, poolRes.source, poolRes.fetchedAt);
     const candles = ohlcvRes ? parseOhlcvRows(ohlcvRes.data.data.attributes.ohlcv_list) : [];
     const hourlyVolumes = candles.map((c) => c.volumeUsd);
-    const scores = scorePool(pool, {
+    // Canonical peer group (same discovery cohort as the list pages,
+    // cached per UTC-minute bucket) — never the singleton [own turnover],
+    // which forced detail VQS to exactly 50.0 (Phase 5a fix).
+    // If the group fetch fails, the group is empty and VQS is null with a
+    // reason — the pool detail itself still renders.
+    let peerGroup;
+    try {
+      peerGroup = await getCanonicalPeerGroup();
+    } catch {
+      peerGroup = emptyPeerGroup(pool.fetchedAt);
+    }
+    const scores = scorePoolCanonical(pool, peerGroup, {
       hourlyVolumesUsd: hourlyVolumes,
-      peerTurnovers: [computeTurnover(pool.volume24hUsd, pool.reserveUsd)].filter(
-        (t): t is number => t !== null,
-      ),
       ohlcvPointsPresent: candles.length,
       ohlcvPointsRequested: 24,
       sourceKind: "live",

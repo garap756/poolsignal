@@ -11,8 +11,7 @@
 
 import { getFilteredPools, getLatestTradeTimestamp, getNewPools, getPool, normalizePool, type NormalizedPool } from "../coingecko/adapter";
 import { isCoinGeckoRateLimit } from "../api/response";
-import { computeTurnover } from "../analytics/vqs";
-import { scorePool } from "../analytics";
+import { buildPeerGroup, scorePoolCanonical } from "../analytics/score-service";
 import { appendSnapshot, hasSnapshotInMinute, readSnapshotsByAddress } from "../store/local-snapshots";
 import { classifyPoolStatus, DEFAULT_SURVIVAL_THRESHOLD_USD } from "./cohorts";
 import {
@@ -123,6 +122,11 @@ export async function collectSnapshots(options: CollectOptions = {}): Promise<Co
   const registry = await loadRegistry();
   const state: CollectorState = await loadCollectorState();
 
+  // Discovery list of this run (hoisted: the snapshot batch below is
+  // scored against the canonical peer group built from it).
+  let discoveryPools: NormalizedPool[] = [];
+  let discoveryFetchedAt = "";
+
   try {
     // --- 1. Discovery: newest pools, register anything new. ---
     if (mode !== "snapshot") {
@@ -137,6 +141,8 @@ export async function collectSnapshots(options: CollectOptions = {}): Promise<Co
         const pools = result.data.data
           .slice(0, discoveryLimit)
           .map((p) => normalizePool(p, result.source, result.fetchedAt));
+        discoveryPools = pools;
+        discoveryFetchedAt = result.fetchedAt;
         report.source = result.source;
         report.discovered = pools.length;
         for (const pool of pools) {
@@ -211,10 +217,14 @@ export async function collectSnapshots(options: CollectOptions = {}): Promise<Co
         await sleep(50); // polite pacing between detail calls
       }
 
-      // Score the batch with peer turnovers, then persist snapshots.
-      const turnovers = fetched
-        .map((p) => computeTurnover(p.volume24hUsd, p.reserveUsd))
-        .filter((t): t is number => t !== null);
+      // Score the batch against the canonical peer group (v1.1.0): the
+      // discovery list of this run. Fallback when discovery was skipped or
+      // failed (mode "snapshot"): the batch itself — still one group for
+      // the whole batch, and the group id records which one it was.
+      const peerGroup =
+        discoveryPools.length > 0
+          ? buildPeerGroup(discoveryPools, discoveryFetchedAt, "megafilter")
+          : buildPeerGroup(fetched, fetched[0]?.fetchedAt ?? now.toISOString(), "megafilter");
       for (const pool of fetched) {
         const record = registry[pool.address];
         if (!record) continue;
@@ -234,8 +244,7 @@ export async function collectSnapshots(options: CollectOptions = {}): Promise<Co
               ((pool.reserveUsd - priorPool.reserveUsd) / priorPool.reserveUsd) * 100;
           }
         }
-        const scores = scorePool(pool, {
-          peerTurnovers: turnovers,
+        const scores = scorePoolCanonical(pool, peerGroup, {
           sourceKind: "live",
           reserveChange24hPct,
         });

@@ -86,7 +86,7 @@ app/                      Next.js App Router (server components)
   discover/page.tsx       Discover (/discover) — ranked new pools + pool detail
   api/v1/...              REST API (see below)
 lib/coingecko/            Single server-only adapter (adapter.ts + types.ts)
-lib/analytics/            Deterministic scoring engine (formula v1.0.0) + Vitest
+lib/analytics/            Deterministic scoring engine (formula v1.1.0) + Vitest
 lib/survival/             Snapshot collector + survival cohorts + registry (Phase 2)
 lib/research/           Evidence-grounded research agents + validator (Phase 3)
 lib/proof/              Canonical SHA-256 hashing + devnet Memo proof (Phase 3)
@@ -155,10 +155,21 @@ Data attribution: "Market data by CoinGecko" in the footer, per-page data badges
 (LIVE/MOCK + source endpoint + fetch time), and `meta.source` in every API
 response. CoinGecko API docs: https://docs.coingecko.com
 
-## Scoring formulas (v1.0.0, deterministic)
+## Scoring formulas (v1.1.0, deterministic)
 
 All scores carry `formula_version`, `calculated_at`, and input snapshot refs.
-Null means insufficient data — never 0.
+Null means insufficient data — never 0. Every score also carries `kind`
+(`absolute`, `percentile`, or `difference`) and the score set carries
+`score_snapshot_id`, `peer_group_id`, and `peer_group_size`.
+
+**One pool + one snapshot + one formula version = one result on every page.**
+Scores are computed by a single service (`lib/analytics/score-service.ts`)
+against one canonical peer group: the pools of the fixed discovery query
+`GET /onchain/pools/megafilter?page=1&networks=solana&sort=pool_created_at_desc`,
+identified by `peer_group_id` (hash of query + UTC-minute bucket + member
+addresses). Discover, Command Center, the pools API, pool detail, research
+and the collector all use this group — the display limit (10 vs 20) and the
+page no longer change a score. Full audit: `docs/score-consistency-audit.md`.
 
 - **LHS — Liquidity Health Score (0–100):**
   `LHS = 0.35R + 0.25C + 0.20A + 0.20D`
@@ -167,24 +178,44 @@ Null means insufficient data — never 0.
   D = depth stability (inverse of |24h reserve change|; Phase 1: unavailable,
   weight renormalized over the rest).
 - **Turnover = Volume24h / ReserveUSD.**
-  **VQS — Volume Quality Score (0–100):** `VQS = 100 × PeerPercentile(Turnover)`.
+  **VQS — Volume Quality Score (0–100, percentile):**
+  `VQS = 100 × PeerPercentile(Turnover)` against the canonical peer group
+  above. VQS is a *percentile*, not an absolute quality — it is labelled as
+  such in the UI and API.
 - **ACS — Activity Consistency Score (0–100):**
   `ACS = 100 × (1 − min(1, CV / CVcap))`, CV = std/mean of hourly volumes, CVcap = 2.
+  ACS is a **detail-only diagnostic** since v1.1.0: it needs hourly OHLCV,
+  which list context cannot fetch per pool, so it is no longer part of MQS.
 - **Hype Gap (−100…100):** `HG = Momentum − LiquidityConfirmation`,
   Momentum = clamp(24h change, −100, 100), LiquidityConfirmation = LHS − 50.
   Positive = price running ahead of liquidity.
 - **DC — Data Confidence (0–100):**
-  `DC = 100 × (0.35F + 0.25C + 0.20S + 0.20T)`,
-  F = field completeness, C = OHLCV coverage, S = source trust (live 1, cache 0.6,
-  mock 0.3), T = freshness (decays to 0 over 60 min).
+  `DC = 100 × (0.35F + 0.20S + 0.20T) / 0.75`,
+  F = field completeness, S = source trust (live 1, cache 0.6,
+  mock 0.3), T = freshness (decays to 0 over 60 min). OHLCV coverage no
+  longer counts since v1.1.0 (list context cannot fetch it per pool);
+  OHLCV points are still recorded in the score inputs and shown on detail.
 - **MQS — Market Quality Score (0–100):**
-  `MQS = 0.30 LHS + 0.25 VQS + 0.20 ACS + 0.15 MS + 0.10 DC`,
+  `MQS = 0.30 LHS + 0.25 VQS + 0.15 MS + 0.10 DC`,
   MS = momentum score, clamp(50 + 24h change, 0, 100).
   Missing components are skipped with weights renormalized.
 - **Survival Rate (0–100%):** `SurvivalRate(t) = N_t / N_0 × 100` — pools in a
   cohort still above the reserve threshold at time t. Rate is computed over
   *decidable* pools only (survived + inactive); insufficient/missing pools are
   reported separately and never dilute the rate.
+
+### Formula changelog
+
+- **v1.1.0 (3 Dec 2026, Phase 5a — score consistency):** VQS peer group is
+  now the canonical discovery cohort (was: the caller's page-local pool set;
+  detail used the singleton [own turnover], forcing VQS to exactly 50.0).
+  ACS removed from MQS (detail-only diagnostic now). DC drops the OHLCV
+  coverage component (list vs detail gave 75 vs 76.04 for the same pool).
+  One shared run clock per scoring run; pool age rounded to 3 decimals,
+  data age quantized to whole minutes. Before/after numbers:
+  EXP / SOL went from list VQS 86.84 / detail VQS 50.0 (MQS 57.61 vs 46.22)
+  to identical scores on both paths.
+- **v1.0.0 (3 Dec 2026, Phase 1):** initial formulas.
 
 ## Liquidity Survival (Phase 2)
 

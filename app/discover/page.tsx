@@ -1,8 +1,12 @@
 import { connection } from "next/server";
 import { getPool, getPoolOHLCV, normalizePool, parseOhlcvRows } from "@/lib/coingecko/adapter";
-import { loadNewPools } from "@/lib/pools/load-pools";
-import { scorePool } from "@/lib/analytics";
-import { computeTurnover } from "@/lib/analytics/vqs";
+import { getCanonicalPeerGroup, loadNewPools } from "@/lib/pools/load-pools";
+import { FORMULA_VERSION, type PoolScoreSet } from "@/lib/analytics";
+import {
+  emptyPeerGroup,
+  scoreKindLabel,
+  scorePoolCanonical,
+} from "@/lib/analytics/score-service";
 import { DataBadge, ScoreCell, fmtPct, fmtUsd } from "../components/ui-bits";
 
 
@@ -53,7 +57,7 @@ export default async function DiscoverPage({
                 <th className="px-3 py-2 text-right">Vol 24h</th>
                 <th className="px-3 py-2 text-right">Chg 24h</th>
                 <th className="px-3 py-2 text-right">LHS</th>
-                <th className="px-3 py-2 text-right">VQS</th>
+                <th className="px-3 py-2 text-right">VQS*</th>
                 <th className="px-3 py-2 text-right">MQS</th>
                 <th className="px-3 py-2 text-right">Hype Gap</th>
                 <th className="px-3 py-2 text-right">DC</th>
@@ -76,11 +80,11 @@ export default async function DiscoverPage({
                     <td className="px-3 py-2 text-right font-mono">{fmtUsd(pool.reserveUsd)}</td>
                     <td className="px-3 py-2 text-right font-mono">{fmtUsd(pool.volume24hUsd)}</td>
                     <td className="px-3 py-2 text-right font-mono">{fmtPct(pool.priceChange24hPct)}</td>
-                    <ScoreCell value={scores.lhs.value} label="LHS" />
-                    <ScoreCell value={scores.vqs.value} label="VQS" />
-                    <ScoreCell value={scores.mqs.value} label="MQS" />
-                    <ScoreCell value={scores.hypeGap.value} label="Hype Gap" />
-                    <ScoreCell value={scores.dc.value} label="DC" />
+                    <ScoreCell value={scores.lhs.value} label="LHS" title={scores.lhs.reason} />
+                    <ScoreCell value={scores.vqs.value} label="VQS · percentile" title={scores.vqs.reason} />
+                    <ScoreCell value={scores.mqs.value} label="MQS" title={scores.mqs.reason} />
+                    <ScoreCell value={scores.hypeGap.value} label="Hype Gap" title={scores.hypeGap.reason} />
+                    <ScoreCell value={scores.dc.value} label="DC" title={scores.dc.reason} />
                   </tr>
                 ))}
             </tbody>
@@ -89,9 +93,14 @@ export default async function DiscoverPage({
       )}
 
       <p className="text-xs text-muted">
-        Scores use formula v1.0.0. VQS is a peer percentile inside this page&apos;s pool set;
-        ACS needs hourly OHLCV and is computed on the pool detail view. Provenance (source
-        endpoint + fetch time) is shown per page and per score in the API responses.
+        Scores use formula v{FORMULA_VERSION}. VQS is a percentile against the
+        canonical peer group ({loaded.peerGroup.size} newest Solana pools,
+        group <span className="font-mono">{loaded.peerGroup.id}</span>, bucket{" "}
+        {loaded.peerGroup.bucket} UTC) — the same group on every page, so a
+        pool scores identically on Discover and on its detail view. ACS is a
+        detail-only diagnostic (needs hourly OHLCV) and is not part of MQS.
+        Provenance (source endpoint + fetch time) is shown per page and per
+        score in the API responses.
       </p>
     </div>
   );
@@ -102,7 +111,7 @@ type PoolDetailLoad =
       ok: true;
       pool: ReturnType<typeof normalizePool>;
       candles: ReturnType<typeof parseOhlcvRows>;
-      scores: ReturnType<typeof scorePool>;
+      scores: PoolScoreSet;
     }
   | { ok: false; status: number };
 
@@ -116,11 +125,17 @@ async function loadPoolDetail(address: string): Promise<PoolDetailLoad> {
     ]);
     const pool = normalizePool(poolRes.data.data, poolRes.source, poolRes.fetchedAt);
     const candles = ohlcvRes ? parseOhlcvRows(ohlcvRes.data.data.attributes.ohlcv_list) : [];
-    const scores = scorePool(pool, {
+    // Same canonical peer group as the list (cached per UTC-minute bucket).
+    // Before v1.1.0 the detail scored against the singleton [own turnover],
+    // which forced VQS to exactly 50.0 — see docs/score-consistency-audit.md.
+    let peerGroup;
+    try {
+      peerGroup = await getCanonicalPeerGroup();
+    } catch {
+      peerGroup = emptyPeerGroup(pool.fetchedAt);
+    }
+    const scores = scorePoolCanonical(pool, peerGroup, {
       hourlyVolumesUsd: candles.map((c) => c.volumeUsd),
-      peerTurnovers: [computeTurnover(pool.volume24hUsd, pool.reserveUsd)].filter(
-        (t): t is number => t !== null,
-      ),
       ohlcvPointsPresent: candles.length,
       ohlcvPointsRequested: 24,
       sourceKind: "live",
@@ -154,13 +169,31 @@ async function PoolDetail({ address }: { address: string }) {
         <h2 className="text-lg font-semibold">{pool.name}</h2>
         <DataBadge kind="live" source={pool.source} fetchedAt={pool.fetchedAt} />
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-5">
-        <DetailStat label="LHS" value={scores.lhs.value} />
-        <DetailStat label="VQS" value={scores.vqs.value} />
-        <DetailStat label="ACS" value={scores.acs.value} />
-        <DetailStat label="Hype Gap" value={scores.hypeGap.value} />
-        <DetailStat label="MQS" value={scores.mqs.value} />
+      <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+        <DetailStat label="LHS" value={scores.lhs.value} kind="absolute" reason={scores.lhs.reason} />
+        <DetailStat
+          label="VQS"
+          value={scores.vqs.value}
+          kind={scoreKindLabel(scores.vqs.kind, scores.peer_group_size)}
+          reason={scores.vqs.reason}
+        />
+        <DetailStat
+          label="ACS"
+          value={scores.acs.value}
+          kind="absolute · detail diagnostic"
+          reason={scores.acs.reason}
+        />
+        <DetailStat label="Hype Gap" value={scores.hypeGap.value} kind="difference" reason={scores.hypeGap.reason} />
+        <DetailStat label="DC" value={scores.dc.value} kind="absolute" reason={scores.dc.reason} />
+        <DetailStat label="MQS" value={scores.mqs.value} kind="absolute" reason={scores.mqs.reason} />
       </div>
+      <p className="mt-3 text-xs text-muted">
+        VQS is a {scoreKindLabel(scores.vqs.kind, scores.peer_group_size)} — the
+        pool&apos;s turnover ranked against the canonical peer group, not an
+        absolute quality. ACS is shown for diagnosis only and is not part of
+        MQS since formula v1.1.0 (it needs hourly OHLCV, unavailable in list
+        context). Scores show n/a with the reason when data is insufficient.
+      </p>
       <dl className="mt-3 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
         <DetailItem label="Reserve" value={fmtUsd(pool.reserveUsd)} />
         <DetailItem label="Volume 24h" value={fmtUsd(pool.volume24hUsd)} />
@@ -170,17 +203,23 @@ async function PoolDetail({ address }: { address: string }) {
         <DetailItem label="OHLCV candles" value={`${candles.length} / 24 hourly`} />
         <DetailItem label="Data Confidence" value={scores.dc.value === null ? "n/a" : `${scores.dc.value.toFixed(1)} / 100`} />
         <DetailItem label="Formula" value={`v${scores.formula_version}`} />
+        <DetailItem label="Peer group" value={scores.peer_group_id ?? "n/a"} />
+        <DetailItem label="Peer group size" value={String(scores.peer_group_size)} />
+        <DetailItem label="Score snapshot" value={scores.score_snapshot_id} />
+        <DetailItem label="Calculated at" value={new Date(scores.calculated_at).toLocaleString("en-GB", { timeZone: "Asia/Jakarta" }) + " WIB"} />
       </dl>
       <p className="mt-3 font-mono text-[11px] text-muted">Pool address: {pool.address}</p>
     </section>
   );
 }
 
-function DetailStat({ label, value }: { label: string; value: number | null }) {
+function DetailStat({ label, value, kind, reason }: { label: string; value: number | null; kind: string; reason?: string }) {
   return (
     <div className="rounded bg-bg p-3">
       <div className="font-mono text-xl font-bold">{value === null ? "n/a" : value.toFixed(1)}</div>
       <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
+      <div className="text-[11px] text-muted">{kind}</div>
+      {value === null && reason && <div className="mt-1 text-[11px] text-warning">{reason}</div>}
     </div>
   );
 }
