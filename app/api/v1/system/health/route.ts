@@ -30,8 +30,9 @@ export async function GET() {
 
   // DATABASE_URL is reported as configured, not healthy: this endpoint
   // deliberately does not make a database connection just to answer health.
+  const persistenceReady = false; // P0 database adapters are not wired yet.
   const degraded =
-    !databaseConfigured ||
+    !persistenceReady ||
     !productionJobAuthReady ||
     collectorStatus !== "recent_success";
 
@@ -47,7 +48,8 @@ export async function GET() {
         baseUrl: config.baseUrl,
       },
       persistence: {
-        mode: databaseConfigured ? "postgres_configured_unverified" : "local_file_fallback",
+        mode: "local_file_fallback",
+        status: "database_adapter_not_wired",
         databaseConfigured,
       },
       collector: {
