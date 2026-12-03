@@ -144,6 +144,7 @@ export async function saveRegistry(
              base_token_address = EXCLUDED.base_token_address,
              quote_token_address = EXCLUDED.quote_token_address,
              pool_created_at = COALESCE(pools.pool_created_at, EXCLUDED.pool_created_at),
+             first_seen_at = LEAST(pools.first_seen_at, EXCLUDED.first_seen_at),
              last_snapshot_at = EXCLUDED.last_snapshot_at,
              last_active_at = EXCLUDED.last_active_at,
              last_trade_at = EXCLUDED.last_trade_at,
