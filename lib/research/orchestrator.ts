@@ -19,7 +19,7 @@ import { draftNarrativeWithLlm } from "./llm";
 import { buildTemplateMemo } from "./memo";
 import type { ResearchReport } from "./types";
 import { validateMemoText, validateResearch } from "./validator";
-import { saveReport } from "./store";
+import { saveReportWithEvidence } from "./store";
 
 export const RESEARCH_FOCUS = ["overview", "liquidity", "survival", "risk"] as const;
 export type ResearchFocus = (typeof RESEARCH_FOCUS)[number];
@@ -115,6 +115,6 @@ export async function generateResearch(
     shareCard,
     proof: null,
   };
-  await saveReport(report);
+  await saveReportWithEvidence(report, bundle.facts);
   return report;
 }
