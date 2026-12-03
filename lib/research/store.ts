@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { PoolClient } from "pg";
 import { getPgPool } from "../db/client";
-import type { ResearchReport } from "./types";
+import type { EvidenceFact, ResearchReport } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const REPORTS_FILE = path.join(DATA_DIR, "reports.json");
@@ -113,6 +113,49 @@ export async function getReport(id: string): Promise<ResearchReport | null> {
 
   const reports = await loadReports();
   return reports.find((report) => report.id === id) ?? null;
+}
+
+/** Persist a draft and the exact evidence facts that its agents consumed. */
+export async function saveReportWithEvidence(
+  report: ResearchReport,
+  facts: EvidenceFact[],
+): Promise<void> {
+  const pg = getPgPool();
+  if (!pg) {
+    await saveReport(report);
+    return;
+  }
+
+  const client = await pg.connect();
+  try {
+    await client.query("BEGIN");
+    await upsertReport(client, report);
+    for (const fact of facts) {
+      await client.query(
+        `INSERT INTO report_evidence (
+           report_id, evidence_id, kind, source, fetched_at, evidence_json
+         )
+         VALUES ($1::uuid, $2, 'numeric_fact', $3, $4, $5::jsonb)
+         ON CONFLICT (report_id, evidence_id) DO UPDATE SET
+           source = EXCLUDED.source,
+           fetched_at = EXCLUDED.fetched_at,
+           evidence_json = EXCLUDED.evidence_json`,
+        [
+          report.id,
+          fact.id,
+          fact.source,
+          fact.fetchedAt,
+          JSON.stringify(fact),
+        ],
+      );
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function saveReport(report: ResearchReport): Promise<void> {
