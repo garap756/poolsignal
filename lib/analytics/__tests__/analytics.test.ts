@@ -28,7 +28,7 @@ describe("LHS — Liquidity Health Score", () => {
     );
     const expected = (66.6666667 * 0.35 + 80 * 0.25 + 50 * 0.2) / 0.8;
     expect(s.value).toBeCloseTo(expected, 1);
-    expect(s.formula_version).toBe("1.0.0");
+    expect(s.formula_version).toBe("1.1.0");
     expect(s.components.depthStability).toBeNull();
   });
 
@@ -110,7 +110,7 @@ describe("Hype Gap", () => {
 });
 
 describe("Data Confidence", () => {
-  it("all fields + full coverage + live + fresh scores 100", () => {
+  it("all fields + live + fresh scores 100 (OHLCV coverage no longer counts in v1.1.0)", () => {
     const s = computeDC(
       { fieldsPresent: 6, fieldsTotal: 6, ohlcvPointsPresent: 100, ohlcvPointsRequested: 100, sourceKind: "live", dataAgeSeconds: 0 },
       ref,
@@ -123,8 +123,8 @@ describe("Data Confidence", () => {
       { fieldsPresent: 6, fieldsTotal: 6, ohlcvPointsPresent: 100, ohlcvPointsRequested: 100, sourceKind: "mock", dataAgeSeconds: 0 },
       ref,
     );
-    // 100*(0.35+0.25+0.2*0.3+0.2) = 86
-    expect(s.value).toBe(86);
+    // v1.1.0: 100*(0.35+0.2*0.3+0.2)/0.75 = 81.33 (coverage removed)
+    expect(s.value).toBeCloseTo(81.33, 2);
   });
 
   it("freshness decays to 0 after 60 minutes", () => {
@@ -144,20 +144,20 @@ describe("MQS — Market Quality Score", () => {
     expect(momentumScore(null)).toBeNull();
   });
 
-  it("weighted composite with all components", () => {
-    const s = computeMQS({ lhs: 80, vqs: 60, acs: 70, priceChange24hPct: 10, dc: 90 }, ref);
-    // MS = 60; 0.30*80 + 0.25*60 + 0.20*70 + 0.15*60 + 0.10*90 = 71
-    expect(s.value).toBe(71);
+  it("weighted composite with all components (v1.1.0: no ACS in MQS)", () => {
+    const s = computeMQS({ lhs: 80, vqs: 60, priceChange24hPct: 10, dc: 90 }, ref);
+    // MS = 60; (0.30*80 + 0.25*60 + 0.15*60 + 0.10*90) / 0.8 = 57 / 0.8 = 71.25
+    expect(s.value).toBe(71.25);
   });
 
   it("renormalizes weights when components are missing", () => {
-    const s = computeMQS({ lhs: 80, vqs: null, acs: null, priceChange24hPct: null, dc: null }, ref);
+    const s = computeMQS({ lhs: 80, vqs: null, priceChange24hPct: null, dc: null }, ref);
     expect(s.value).toBe(80);
   });
 
   it("is null when nothing is available", () => {
     expect(
-      computeMQS({ lhs: null, vqs: null, acs: null, priceChange24hPct: null, dc: null }, ref).value,
+      computeMQS({ lhs: null, vqs: null, priceChange24hPct: null, dc: null }, ref).value,
     ).toBeNull();
   });
 });
@@ -209,7 +209,7 @@ describe("scorePool — end-to-end pool scoring", () => {
       ohlcvPointsRequested: 24,
       sourceKind: "live",
     });
-    expect(set.formula_version).toBe("1.0.0");
+    expect(set.formula_version).toBe("1.1.0");
     expect(set.lhs.value).not.toBeNull();
     expect(set.vqs.value).not.toBeNull();
     expect(set.acs.value).not.toBeNull();
