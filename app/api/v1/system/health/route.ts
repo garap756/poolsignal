@@ -1,13 +1,21 @@
 import { NextResponse, connection } from "next/server";
 import { getCoinGeckoConfig } from "@/lib/coingecko/adapter";
-import { loadCollectorState } from "@/lib/survival/registry";
+import { checkPgConnection } from "@/lib/db/client";
+import {
+  EMPTY_COLLECTOR_STATE,
+  loadCollectorState,
+} from "@/lib/survival/registry";
 
 const COLLECTOR_STALE_AFTER_MS = 45 * 60 * 1000;
 
 export async function GET() {
   await connection();
   const config = getCoinGeckoConfig();
-  const collector = await loadCollectorState();
+  const database = await checkPgConnection();
+  const collector =
+    !database.configured || database.healthy
+      ? await loadCollectorState()
+      : { ...EMPTY_COLLECTOR_STATE };
   const now = new Date();
   const lastRunMs = collector.lastRunAt ? Date.parse(collector.lastRunAt) : Number.NaN;
   const lastRunAgeSeconds = Number.isFinite(lastRunMs)
@@ -23,14 +31,10 @@ export async function GET() {
           ? "stale"
           : "recent_success";
 
-  const databaseConfigured = Boolean(process.env.DATABASE_URL);
   const jobSecretConfigured = Boolean(process.env.POOLSIGNAL_JOB_SECRET);
   const productionJobAuthReady =
     process.env.NODE_ENV !== "production" || jobSecretConfigured;
-
-  // DATABASE_URL is reported as configured, not healthy: this endpoint
-  // deliberately does not make a database connection just to answer health.
-  const persistenceReady = false; // P0 database adapters are not wired yet.
+  const persistenceReady = database.configured && database.healthy;
   const degraded =
     !persistenceReady ||
     !productionJobAuthReady ||
@@ -48,9 +52,14 @@ export async function GET() {
         baseUrl: config.baseUrl,
       },
       persistence: {
-        mode: "local_file_fallback",
-        status: "database_adapter_not_wired",
-        databaseConfigured,
+        mode: persistenceReady
+          ? "postgres"
+          : database.configured
+            ? "postgres_unavailable"
+            : "local_file_fallback",
+        databaseConfigured: database.configured,
+        databaseHealthy: database.healthy,
+        databaseError: database.error,
       },
       collector: {
         status: collectorStatus,
