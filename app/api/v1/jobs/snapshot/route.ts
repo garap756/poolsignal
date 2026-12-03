@@ -1,10 +1,9 @@
 // POST /api/v1/jobs/snapshot — run one snapshot collection.
 // GET  /api/v1/jobs/snapshot — last run status (no secret needed).
 //
-// The job is how a scheduler (cron, Vercel Cron, or a manual curl) keeps
-// the survival cohorts fed: discovery every 2 min, snapshot every 5 min
-// in production cadence. Each run costs ~36 CoinGecko calls and stops
-// early (partial) on a 429 instead of hammering the API.
+// The job is invoked by the PoolSignal GitHub Actions scheduler every
+// 15 minutes (or manually). One full run discovers new pools, snapshots
+// the tracked set, and rotates trade timestamps. It stops early on 429.
 //
 // Auth: production requires POOLSIGNAL_JOB_SECRET in the x-job-secret
 // header. No query-string secrets (URLs are commonly copied into logs).
@@ -42,9 +41,10 @@ export async function GET() {
       runsTotal: state.runsTotal,
       snapshotsTotal: state.snapshotsTotal,
       cadence: {
-        discovery: "every 2 minutes (megafilter, newest pools)",
-        snapshot: "every 5 minutes (tracked pool details, capped)",
-        tradesRotation: "5 pools per run (last_trade_at)",
+        fullRun: "every 15 minutes via GitHub Actions (after merge + configuration)",
+        discovery: "20 newest pools per full run",
+        snapshots: "up to 30 tracked pool details per full run",
+        tradesRotation: "5 pools per full run (last_trade_at)",
       },
     },
     "poolsignal:jobs/snapshot",
@@ -55,7 +55,7 @@ export async function GET() {
 export async function POST(req: Request) {
   await connection();
   if (!authorized(req)) {
-    return fail(401, "UNAUTHORIZED", "Missing or wrong job secret (x-job-secret header or ?secret=).");
+    return fail(401, "UNAUTHORIZED", "Missing or wrong x-job-secret header.");
   }
   let body: Record<string, unknown> = {};
   try {
