@@ -220,7 +220,7 @@ export async function hasSnapshotInMinute(
       "SELECT 1 FROM pool_snapshots WHERE dedupe_key = $1 LIMIT 1",
       [snapshotDedupeKey(address, observedAt)],
     );
-    return result.rowCount > 0;
+    return (result.rowCount ?? 0) > 0;
   }
 
   const minute = observedAt.slice(0, 16);
