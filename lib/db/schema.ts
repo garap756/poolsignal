@@ -54,11 +54,28 @@ export const pools = pgTable(
     network: varchar("network", { length: 32 }).notNull().default("solana"),
     baseTokenId: uuid("base_token_id").references(() => tokens.id),
     quoteTokenId: uuid("quote_token_id").references(() => tokens.id),
+    baseTokenAddress: varchar("base_token_address", { length: 64 }),
+    quoteTokenAddress: varchar("quote_token_address", { length: 64 }),
     poolCreatedAt: timestamp("pool_created_at", { withTimezone: true }),
     firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).defaultNow().notNull(),
+    lastSnapshotAt: timestamp("last_snapshot_at", { withTimezone: true }),
+    lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
+    lastTradeAt: timestamp("last_trade_at", { withTimezone: true }),
+    latestReserveUsd: numeric("latest_reserve_usd", { precision: 30, scale: 2 }),
+    latestVolume24hUsd: numeric("latest_volume_24h_usd", { precision: 30, scale: 2 }),
+    latestTxns24h: integer("latest_txns_24h"),
+    snapshotCount: integer("snapshot_count").notNull().default(0),
+    cohortKind: varchar("cohort_kind", { length: 24 }).notNull().default("prospective"),
+    status: varchar("status", { length: 16 }).notNull().default("insufficient"),
+    statusReason: text("status_reason"),
+    statusUpdatedAt: timestamp("status_updated_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [index("pools_address_idx").on(t.address), index("pools_created_idx").on(t.poolCreatedAt)],
+  (t) => [
+    index("pools_address_idx").on(t.address),
+    index("pools_created_idx").on(t.poolCreatedAt),
+    index("pools_status_snapshot_idx").on(t.status, t.lastSnapshotAt),
+  ],
 );
 
 export const poolSnapshots = pgTable(
@@ -162,6 +179,8 @@ export const reports = pgTable(
     /** "draft" | "published" */
     status: varchar("status", { length: 16 }).notNull().default("draft"),
     bodyMd: text("body_md"),
+    /** Full ResearchReport payload for lossless serverless persistence. */
+    reportJson: jsonb("report_json"),
     /** Pool/signal ids the report is grounded in. */
     signalIds: jsonb("signal_ids").$type<string[]>().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
