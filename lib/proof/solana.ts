@@ -170,7 +170,7 @@ export async function verifyProofTx(
     if (!signatureStatus) {
       return { ...base, reason: "Transaction not found on devnet (yet)." };
     }
-    confirmationStatus = signatureStatus.confirmationStatus;
+    confirmationStatus = signatureStatus.confirmationStatus ?? null;
     if (signatureStatus.err) {
       return {
         ...base,
