@@ -1,0 +1,63 @@
+name: PoolSignal snapshot collector
+
+on:
+  # GitHub scheduled workflows run from the default branch after this file
+  # is merged. A 15-minute interval is deliberately chosen to constrain
+  # CoinGecko request volume; tune only after observing plan quotas.
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pool-snapshot-collector
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      POOLSIGNAL_BASE_URL: ${{ vars.POOLSIGNAL_BASE_URL }}
+      POOLSIGNAL_JOB_SECRET: ${{ secrets.POOLSIGNAL_JOB_SECRET }}
+    steps:
+      - name: Validate deployment settings
+        shell: bash
+        run: |
+          if [[ -z "$POOLSIGNAL_BASE_URL" ]]; then
+            echo "::error::Set the repository variable POOLSIGNAL_BASE_URL to the deployed app origin."
+            exit 1
+          fi
+          if [[ -z "$POOLSIGNAL_JOB_SECRET" ]]; then
+            echo "::error::Set the repository secret POOLSIGNAL_JOB_SECRET."
+            exit 1
+          fi
+          if [[ "$POOLSIGNAL_BASE_URL" != https://* ]]; then
+            echo "::error::POOLSIGNAL_BASE_URL must use HTTPS."
+            exit 1
+          fi
+
+      - name: Run snapshot collection
+        shell: bash
+        run: |
+          response_file="$(mktemp)"
+          http_code="$(curl --silent --show-error \
+            --output "$response_file" \
+            --write-out "%{http_code}" \
+            --max-time 240 \
+            --request POST \
+            "$POOLSIGNAL_BASE_URL/api/v1/jobs/snapshot" \
+            --header "content-type: application/json" \
+            --header "x-job-secret: $POOLSIGNAL_JOB_SECRET" \
+            --data '{"mode":"full","discoveryLimit":20,"trackedLimit":30,"tradesPerRun":5}')"
+          cat "$response_file"
+          if [[ "$http_code" -lt 200 || "$http_code" -ge 300 ]]; then
+            echo "::error::Snapshot endpoint returned HTTP $http_code."
+            exit 1
+          fi
+          if ! jq -e '.data.ok == true' "$response_file" >/dev/null; then
+            echo "::error::Snapshot run was partial or unsuccessful; inspect the response above."
+            exit 1
+          fi
