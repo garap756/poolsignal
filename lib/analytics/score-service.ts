@@ -36,7 +36,7 @@ export function utcMinuteBucket(iso: string): string {
 }
 
 export interface CanonicalPeerGroup {
-  /** pg_<sha256-16(query, bucket, sorted member addresses)> */
+  /** pg_<sha256-16(query, bucket, sorted address + turnover observations)> */
   id: string;
   /** Which query produced the group ("megafilter" or "mock"). */
   query: "megafilter" | "mock";
@@ -53,9 +53,9 @@ export interface CanonicalPeerGroup {
 
 /**
  * Build the canonical peer group from a discovery result page.
- * The id hashes the query, the UTC-minute bucket and the sorted member
- * addresses — the group is re-identifiable, and any membership change
- * produces a new id instead of silently moving VQS.
+ * The id hashes the query, UTC-minute bucket, and sorted address/turnover
+ * observations. A same-member pool page whose turnover changes must form
+ * a new peer group because it can change every member's VQS.
  */
 export function buildPeerGroup(
   pools: NormalizedPool[],
@@ -63,16 +63,23 @@ export function buildPeerGroup(
   query: CanonicalPeerGroup["query"] = "megafilter",
 ): CanonicalPeerGroup {
   const bucket = utcMinuteBucket(fetchedAt);
-  const memberAddresses = pools.map((p) => p.address);
-  const turnovers = pools
-    .map((p) => computeTurnover(p.volume24hUsd, p.reserveUsd))
-    .filter((t): t is number => t !== null);
+  const observations = pools.map((pool) => ({
+    address: pool.address,
+    turnover: computeTurnover(pool.volume24hUsd, pool.reserveUsd),
+  }));
+  const memberAddresses = observations.map((item) => item.address);
+  const turnovers = observations
+    .map((item) => item.turnover)
+    .filter((turnover): turnover is number => turnover !== null);
+  const canonicalObservations = observations.sort((a, b) =>
+    a.address.localeCompare(b.address),
+  );
   return {
     id: `pg_${sha16Hex({
       query,
       params: { ...CANONICAL_PEER_QUERY },
       bucket,
-      members: [...memberAddresses].sort(),
+      members: canonicalObservations,
     })}`,
     query,
     bucket,
