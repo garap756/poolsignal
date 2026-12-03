@@ -59,7 +59,7 @@ function rowToSnapshot(row: SnapshotDbRow): LocalSnapshot {
   };
 }
 
-async function appendSnapshotToPostgres(snapshot: LocalSnapshot): Promise<void> {
+async function appendSnapshotToPostgres(snapshot: LocalSnapshot): Promise<boolean> {
   const pg = getPgPool();
   if (!pg) throw new Error("Postgres is not configured.");
   if (snapshot.kind !== "pool_snapshot") {
@@ -93,7 +93,7 @@ async function appendSnapshotToPostgres(snapshot: LocalSnapshot): Promise<void> 
     ],
   );
 
-  await pg.query(
+  const inserted = await pg.query(
     `INSERT INTO pool_snapshots (
        pool_id, fetched_at, source, price_usd, reserve_usd, volume_24h_usd,
        fdv_usd, market_cap_usd, price_change_24h_pct, txns_24h_buys,
@@ -120,6 +120,7 @@ async function appendSnapshotToPostgres(snapshot: LocalSnapshot): Promise<void> 
       snapshotDedupeKey(snapshot.address, snapshot.fetchedAt),
     ],
   );
+  return (inserted.rowCount ?? 0) > 0;
 }
 
 async function readPostgresSnapshots(
@@ -149,16 +150,15 @@ async function readPostgresSnapshots(
   return result.rows.map(rowToSnapshot);
 }
 
-export async function appendSnapshot(snapshot: LocalSnapshot): Promise<void> {
-  if (getPgPool()) {
-    await appendSnapshotToPostgres(snapshot);
-    return;
-  }
+export async function appendSnapshot(snapshot: LocalSnapshot): Promise<boolean> {
+  if (getPgPool()) return appendSnapshotToPostgres(snapshot);
   try {
     await mkdir(DATA_DIR, { recursive: true });
     await appendFile(SNAPSHOT_FILE, JSON.stringify(snapshot) + "\n", "utf8");
+    return true;
   } catch {
     // Local development store remains best-effort for backward compatibility.
+    return false;
   }
 }
 
