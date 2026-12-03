@@ -88,6 +88,31 @@ describe("validator accepts evidence-grounded findings", () => {
     ].join("\n");
     expect(validateMemoText(memo, bundle)).toEqual([]);
   });
+
+  it("passes a fall described with the absolute value of a negative fact", () => {
+    const bundle = makeBundle({
+      facts: [
+        { id: "price_change_24h_pct", label: "Price change 24h", value: -11.78, unit: "%", source: "/onchain/pools", fetchedAt: "2026-12-03T13:50:01.000Z" },
+      ],
+    });
+    const f = makeFinding({
+      title: "Price fell 11.8% in the last 24h",
+      summary: "The base token price fell 11.8% over the last 24 hours.",
+      evidenceRefs: ["price_change_24h_pct"],
+      numericClaims: [{ label: "price_change_24h_pct", value: -11.78, evidenceId: "price_change_24h_pct" }],
+    });
+    expect(validateFinding(f, bundle)).toEqual([]);
+  });
+
+  it("passes memo text naming the formula version (v1.1.0 is not a measurement)", () => {
+    const bundle = makeBundle();
+    const memo = [
+      "# Memo — goob / SOL",
+      "Data: CoinGecko (live). Scores: Analytics Engine formula v1.1.0.",
+      "Reserve: $1,816.81. Price change (24h): 12.3%.",
+    ].join("\n");
+    expect(validateMemoText(memo, bundle)).toEqual([]);
+  });
 });
 
 describe("validator rejects fabricated numbers (G1)", () => {
@@ -118,6 +143,22 @@ describe("validator rejects fabricated numbers (G1)", () => {
     const f = makeFinding({
       numericClaims: [{ label: "vqs", value: 70, evidenceId: "vqs" }],
       evidenceRefs: ["vqs"],
+    });
+    const v = validateFinding(f, bundle);
+    expect(v.some((x) => x.rule === "G1-number-not-in-evidence")).toBe(true);
+  });
+
+  it("still rejects a fall magnitude that matches no evidence (absolute match is not a free pass)", () => {
+    const bundle = makeBundle({
+      facts: [
+        { id: "price_change_24h_pct", label: "Price change 24h", value: -11.78, unit: "%", source: "/onchain/pools", fetchedAt: "2026-12-03T13:50:01.000Z" },
+      ],
+    });
+    const f = makeFinding({
+      title: "Price fell 42% in the last 24h",
+      summary: "The base token price fell 42% over the last 24 hours.",
+      evidenceRefs: ["price_change_24h_pct"],
+      numericClaims: [{ label: "price_change_24h_pct", value: -11.78, evidenceId: "price_change_24h_pct" }],
     });
     const v = validateFinding(f, bundle);
     expect(v.some((x) => x.rule === "G1-number-not-in-evidence")).toBe(true);

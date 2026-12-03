@@ -53,6 +53,8 @@ const ISO_TIMESTAMP_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z?/g;
 const ISO_DATE_RE = /\d{4}-\d{2}-\d{2}/g;
 /** Solana addresses / token ids are identifiers, not measurements. */
 const BASE58_ID_RE = /\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g;
+/** Formula versions (v1.1.0) are identifiers, not measurements. */
+const VERSION_RE = /\bv?\d+\.\d+\.\d+\b/g;
 
 /** All numbers the evidence store vouches for (values + thresholds). */
 export function allowedNumbers(bundle: EvidenceBundle): number[] {
@@ -64,7 +66,11 @@ export function allowedNumbers(bundle: EvidenceBundle): number[] {
 
 function numberAllowed(n: number, allowed: number[]): boolean {
   if (ALLOWED_PLAIN_NUMBERS.has(n)) return true;
-  return allowed.some((a) => Math.abs(n - a) <= Math.max(0.01, Math.abs(a) * 0.01));
+  // A displayed magnitude traces to signed evidence: "fell 11.8%" is the
+  // display form of a -11.78% fact, so match the absolute value too.
+  const close = (a: number, b: number) =>
+    Math.abs(a - b) <= Math.max(0.01, Math.abs(b) * 0.01);
+  return allowed.some((a) => close(n, a) || close(n, Math.abs(a)));
 }
 
 /**
@@ -85,6 +91,7 @@ export function checkTextNumbers(
     .replace(ISO_TIMESTAMP_RE, " ")
     .replace(ISO_DATE_RE, " ")
     .replace(BASE58_ID_RE, " ")
+    .replace(VERSION_RE, " ")
     .split(bundle.poolAddress).join(" ")
     .split(bundle.poolName).join(" ");
   for (const m of scrubbed.matchAll(NUMBER_RE)) {

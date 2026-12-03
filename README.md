@@ -326,14 +326,38 @@ Research on Solana devnet** (`lib/proof/`, `/proof` page):
   https://github.com/garap756/poolsignal, Vercel deploy, demo video (≤3 min),
   submit on Superteam Earn before 15 Dec 23:59 UTC.
 
-## What is NOT built yet (after Phase 3)
+## PoolSignal 2.0 — implementation status
 
-- Supabase wiring (schema + migration exist; local JSONL store still in use —
-  needs `DATABASE_URL` when Phase 2 is promoted to Postgres)
-- Auth / wallets / user accounts (schema tables exist, no UI or auth flow)
-- shadcn/ui components (Tailwind-only UI for Phase 1; shadcn can be added in
-  Phase 2 if it does not slow the build)
-- Deployment (local-only so far; Vercel deploy in Phase 4)
+The incremental P0 implementation is tracked in the draft PR:
+https://github.com/garap756/poolsignal/pull/1
+
+The feature branch preserves the existing Next.js app and adds:
+
+- Postgres adapters for snapshots, tracked-pool registry, collector heartbeat,
+  job history, research reports, and report evidence when `DATABASE_URL` is set.
+- Additive migrations `0002_poolsignal_2.sql` and
+  `0003_store_adapters.sql`; apply after `0001_phase1.sql`.
+- Advisory locking and database-side snapshot deduplication.
+- Complete score-input fingerprints, regression tests, and visible Data
+  Confidence components.
+- Production job-secret enforcement, a 15-minute GitHub Actions collector
+  workflow, CI, expanded health checks, and finalized-only devnet proof checks.
+
+This is a draft implementation, not a production rollout. CI and staging
+integration tests must pass before merge. No database migration or Vercel
+deployment has been run by this branch.
+
+## Remaining work
+
+- Historical local JSONL/JSON import is not automated; export and backfill any
+  data that must be retained before switching a deployment to Postgres.
+- Auth and user-account lifecycle are not implemented.
+- P1 functionality is not yet implemented: advanced survival curves,
+  anomaly detection, multi-pool comparison, token migration detection,
+  smart alerts, and research publisher UI.
+- Production deployment and scheduler activation require staging acceptance,
+  database credentials, GitHub Actions variables/secrets, and Vercel
+  environment configuration.
 
 ## Verification (Phase 1, 3 Dec 2026)
 

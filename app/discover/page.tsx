@@ -187,6 +187,23 @@ async function PoolDetail({ address }: { address: string }) {
         <DetailStat label="DC" value={scores.dc.value} kind="absolute" reason={scores.dc.reason} />
         <DetailStat label="MQS" value={scores.mqs.value} kind="absolute" reason={scores.mqs.reason} />
       </div>
+      <div className="mt-4 rounded border border-white/10 bg-bg p-3">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide">Data Confidence breakdown</h3>
+          <span className="font-mono text-xs text-muted">
+            {scores.dc.value === null ? "n/a" : `${scores.dc.value.toFixed(1)} / 100`}
+          </span>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <ConfidenceComponent label="Field completeness" value={scores.dc.components.completeness} />
+          <ConfidenceComponent label="Source trust" value={scores.dc.components.sourceTrust} />
+          <ConfidenceComponent label="Freshness" value={scores.dc.components.freshness} />
+        </div>
+        <p className="mt-3 text-[11px] text-muted">
+          Components are shown as normalized 0–100 inputs. DC is their weighted,
+          renormalized aggregate; it is not a probability that the pool is safe.
+        </p>
+      </div>
       <p className="mt-3 text-xs text-muted">
         VQS is a {scoreKindLabel(scores.vqs.kind, scores.peer_group_size)} — the
         pool&apos;s turnover ranked against the canonical peer group, not an
@@ -210,6 +227,21 @@ async function PoolDetail({ address }: { address: string }) {
       </dl>
       <p className="mt-3 font-mono text-[11px] text-muted">Pool address: {pool.address}</p>
     </section>
+  );
+}
+
+function ConfidenceComponent({ label, value }: { label: string; value: number }) {
+  const percent = Math.round(Math.min(1, Math.max(0, value)) * 100);
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+        <span className="text-muted">{label}</span>
+        <span className="font-mono">{percent}%</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded bg-surface">
+        <div className="h-full rounded bg-primary" style={{ width: `${percent}%` }} />
+      </div>
+    </div>
   );
 }
 
