@@ -328,8 +328,6 @@ export async function collectSnapshots(options: CollectOptions = {}): Promise<Co
     }
 
     report.poolsTracked = Object.keys(registry).length;
-    report.ok = report.errors.length === 0;
-    await saveRegistry(registry);
   } catch (err) {
     report.errors.push(err instanceof Error ? err.message : "unknown collector error");
     report.partial = true;
