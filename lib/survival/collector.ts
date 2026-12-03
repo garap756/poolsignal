@@ -275,13 +275,18 @@ export async function collectSnapshots(options: CollectOptions = {}): Promise<Co
           sourceKind: "live",
           reserveChange24hPct,
         });
-        await appendSnapshot({
+        const persisted = await appendSnapshot({
           kind: "pool_snapshot",
           address: pool.address,
           fetchedAt: pool.fetchedAt,
           source: pool.source,
           payload: { pool, scores },
         });
+        if (!persisted) {
+          report.errors.push(`snapshot persistence returned no insert for ${pool.address}`);
+          report.partial = true;
+          continue;
+        }
         applyObservation(record, pool, pool.fetchedAt, thresholdUsd, now);
         report.snapshotsWritten += 1;
       }
