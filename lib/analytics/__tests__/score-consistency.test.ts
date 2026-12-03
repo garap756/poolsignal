@@ -75,6 +75,15 @@ describe("canonical peer group", () => {
     expect(dropped.size).toBe(9);
   });
 
+  it("gets a new id when a member turnover changes without membership changes", () => {
+    const changed = PEERS.map((pool, index) =>
+      index === 0 ? { ...pool, volume24hUsd: (pool.volume24hUsd ?? 0) * 2 } : pool,
+    );
+    const changedGroup = buildPeerGroup(changed, FETCHED_AT, "megafilter");
+    expect(changedGroup.memberAddresses).toEqual(GROUP.memberAddresses);
+    expect(changedGroup.id).not.toBe(GROUP.id);
+  });
+
   it("gets a new id in a different minute bucket", () => {
     const later = buildPeerGroup(PEERS, "2026-12-03T22:31:00.000Z", "megafilter");
     expect(later.id).not.toBe(GROUP.id);
@@ -150,6 +159,31 @@ describe("score consistency across paths (the audit regression)", () => {
     const b = scorePoolCanonical(TARGET, GROUP, { now: NOW, sourceKind: "live" });
     expect(a).toEqual(b);
     expect(a.score_snapshot_id).toBe(b.score_snapshot_id);
+  });
+
+  it("score_snapshot_id changes when pool metrics change at the same fetchedAt", () => {
+    const original = scorePoolCanonical(TARGET, GROUP, { now: NOW, sourceKind: "live" });
+    const changedPool = { ...TARGET, reserveUsd: (TARGET.reserveUsd ?? 0) + 1 };
+    const changed = scorePoolCanonical(changedPool, GROUP, { now: NOW, sourceKind: "live" });
+    expect(changed.score_snapshot_id).not.toBe(original.score_snapshot_id);
+  });
+
+  it("score_snapshot_id fingerprints OHLCV values, not only the point count", () => {
+    const a = scorePoolCanonical(TARGET, GROUP, {
+      now: NOW,
+      sourceKind: "live",
+      hourlyVolumesUsd: [100, 200, 300],
+      ohlcvPointsPresent: 3,
+      ohlcvPointsRequested: 24,
+    });
+    const b = scorePoolCanonical(TARGET, GROUP, {
+      now: NOW,
+      sourceKind: "live",
+      hourlyVolumesUsd: [100, 200, 301],
+      ohlcvPointsPresent: 3,
+      ohlcvPointsRequested: 24,
+    });
+    expect(b.score_snapshot_id).not.toBe(a.score_snapshot_id);
   });
 
   it("score_snapshot_id changes when the OHLCV input changes (different snapshot)", () => {
