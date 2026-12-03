@@ -59,6 +59,16 @@ Without a key the app uses the public CoinGecko API (5–15 calls/min). With
 with the `x-cg-pro-api-key` header. The key is server-only: it never reaches the
 browser, never appears in logs, and never goes in a URL. `.env` is gitignored.
 
+## Demo video
+
+`demo/poolsignal-demo.mp4` — **138.7 seconds** (limit: 180), 1280x900, H.264 +
+AAC, English narration. Segments follow the blueprint: problem + solution
+(0:00), Pool Discovery (0:25), Liquidity Intelligence (0:55), Survival
+Analytics (1:30), AI Research Report (2:00), Solana Proof (2:25), live app +
+GitHub (2:45). Visuals are real screenshots of the running app with slow
+Ken Burns motion; narration script in `demo/narration.md`. Upload the file to
+YouTube / Loom / X for the submission link (not yet uploaded).
+
 ## Screenshots
 
 Taken 3 Dec 2026 from the running app (local dev server, live CoinGecko Pro data):
