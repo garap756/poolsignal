@@ -10,6 +10,7 @@
 // then stops as "partial" instead of hammering the API.
 
 import { getFilteredPools, getLatestTradeTimestamp, getNewPools, getPool, normalizePool, type NormalizedPool } from "../coingecko/adapter";
+import { acquirePgAdvisoryLock } from "../db/client";
 import { isCoinGeckoRateLimit } from "../api/response";
 import { buildPeerGroup, scorePoolCanonical } from "../analytics/score-service";
 import { appendSnapshot, hasSnapshotInMinute, readSnapshotsByAddress } from "../store/local-snapshots";
@@ -23,6 +24,7 @@ import {
   type CollectorState,
 } from "./registry";
 import type { PoolRecord } from "./types";
+import { finishCollectorJob, startCollectorJob } from "./job-store";
 
 export const DEFAULT_DISCOVERY_LIMIT = 20;
 export const DEFAULT_TRACKED_LIMIT = 30;
@@ -119,8 +121,22 @@ export async function collectSnapshots(options: CollectOptions = {}): Promise<Co
     source: "/onchain/pools/megafilter",
   };
 
-  const registry = await loadRegistry();
-  const state: CollectorState = await loadCollectorState();
+  // Database deployments use a session-level advisory lock so a manual
+  // request cannot overlap a scheduled run. File-mode development remains
+  // unlocked and is protected by local-only usage.
+  const releaseLock = await acquirePgAdvisoryLock("poolsignal:snapshot-collector");
+  let jobRunId: string | null = null;
+  let registry: Record<string, PoolRecord> = {};
+  let state: CollectorState = {
+    lastRunAt: null,
+    lastRunOk: false,
+    lastRunSummary: null,
+    tradeCursor: 0,
+    runsTotal: 0,
+    snapshotsTotal: 0,
+  };
+  let registryLoaded = false;
+  let stateLoaded = false;
 
   // Discovery list of this run (hoisted: the snapshot batch below is
   // scored against the canonical peer group built from it).
@@ -128,6 +144,17 @@ export async function collectSnapshots(options: CollectOptions = {}): Promise<Co
   let discoveryFetchedAt = "";
 
   try {
+    jobRunId = await startCollectorJob(startedAt, {
+      mode,
+      discoveryLimit,
+      trackedLimit,
+      tradesPerRun,
+    });
+    registry = await loadRegistry();
+    registryLoaded = true;
+    state = await loadCollectorState();
+    stateLoaded = true;
+
     // --- 1. Discovery: newest pools, register anything new. ---
     if (mode !== "snapshot") {
       try {
@@ -307,28 +334,61 @@ export async function collectSnapshots(options: CollectOptions = {}): Promise<Co
     report.errors.push(err instanceof Error ? err.message : "unknown collector error");
     report.partial = true;
   } finally {
-    state.lastRunAt = new Date().toISOString();
-    state.lastRunOk = report.ok;
-    state.lastRunSummary = [
-      `discovered=${report.discovered}`,
-      `new=${report.newlyRegistered}`,
-      `snapshots=${report.snapshotsWritten}`,
-      `dup-skipped=${report.snapshotsSkippedDuplicate}`,
-      `trades=${report.tradesUpdated}`,
-      `tracked=${report.poolsTracked}`,
-      report.partial ? "partial" : "complete",
-    ].join(" ");
-    state.runsTotal += 1;
-    state.snapshotsTotal += report.snapshotsWritten;
-    await saveCollectorState(state);
-    // Persist the registry even when the run failed partway.
-    try {
-      await saveRegistry(registry);
-    } catch {
-      // best-effort
+    if (registryLoaded) {
+      try {
+        await saveRegistry(registry);
+      } catch (error) {
+        report.errors.push(
+          `registry persistence failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        );
+        report.partial = true;
+      }
     }
+
+    report.finishedAt = new Date().toISOString();
+    report.ok = report.errors.length === 0 && !report.partial;
+
+    if (stateLoaded) {
+      state.lastRunAt = report.finishedAt;
+      state.lastRunOk = report.ok;
+      state.lastRunSummary = [
+        `discovered=${report.discovered}`,
+        `new=${report.newlyRegistered}`,
+        `snapshots=${report.snapshotsWritten}`,
+        `dup-skipped=${report.snapshotsSkippedDuplicate}`,
+        `trades=${report.tradesUpdated}`,
+        `tracked=${report.poolsTracked}`,
+        report.partial ? "partial" : "complete",
+      ].join(" ");
+      state.runsTotal += 1;
+      state.snapshotsTotal += report.snapshotsWritten;
+      try {
+        await saveCollectorState(state);
+      } catch (error) {
+        report.errors.push(
+          `collector heartbeat persistence failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        );
+        report.ok = false;
+        report.partial = true;
+      }
+    }
+
+    if (jobRunId) {
+      try {
+        report.finishedAt = new Date().toISOString();
+        await finishCollectorJob(jobRunId, report);
+      } catch (error) {
+        report.errors.push(
+          `job-run persistence failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        );
+        report.ok = false;
+        report.partial = true;
+      }
+    }
+
+    await releaseLock();
   }
 
-  report.finishedAt = new Date().toISOString();
+  report.finishedAt = report.finishedAt || new Date().toISOString();
   return report;
 }
