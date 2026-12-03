@@ -5,6 +5,7 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { PoolClient } from "pg";
 import { getPgPool } from "../db/client";
 import type { ResearchReport } from "./types";
 
@@ -27,9 +28,7 @@ function isResearchReport(value: unknown): value is ResearchReport {
 }
 
 async function upsertReport(
-  client: {
-    query: (sql: string, values?: unknown[]) => Promise<unknown>;
-  },
+  client: PoolClient,
   report: ResearchReport,
 ): Promise<void> {
   await client.query(
@@ -119,7 +118,12 @@ export async function getReport(id: string): Promise<ResearchReport | null> {
 export async function saveReport(report: ResearchReport): Promise<void> {
   const pg = getPgPool();
   if (pg) {
-    await upsertReport(pg, report);
+    const client = await pg.connect();
+    try {
+      await upsertReport(client, report);
+    } finally {
+      client.release();
+    }
     return;
   }
 
