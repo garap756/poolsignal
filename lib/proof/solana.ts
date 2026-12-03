@@ -159,25 +159,56 @@ export async function verifyProofTx(
     reason: null,
   };
   let tx;
+  let connection: Connection;
+  let confirmationStatus: string | null = null;
   try {
-    const connection = devnetConnection();
+    connection = devnetConnection();
+    const statuses = await connection.getSignatureStatuses([signature], {
+      searchTransactionHistory: true,
+    });
+    const signatureStatus = statuses.value[0];
+    if (!signatureStatus) {
+      return { ...base, reason: "Transaction not found on devnet (yet)." };
+    }
+    confirmationStatus = signatureStatus.confirmationStatus;
+    if (signatureStatus.err) {
+      return {
+        ...base,
+        slot: signatureStatus.slot,
+        confirmationStatus,
+        reason: `Transaction failed on-chain: ${JSON.stringify(signatureStatus.err)}`,
+      };
+    }
+    if (confirmationStatus !== "finalized") {
+      return {
+        ...base,
+        slot: signatureStatus.slot,
+        confirmationStatus,
+        reason: "Transaction is confirmed but not finalized on devnet yet.",
+      };
+    }
     tx = await connection.getTransaction(signature, {
-      commitment: "confirmed",
+      commitment: "finalized",
       maxSupportedTransactionVersion: 0,
     });
   } catch (err) {
     return { ...base, reason: `Devnet RPC lookup failed: ${err instanceof Error ? err.message : "unknown"}` };
   }
   if (!tx) {
-    return { ...base, reason: "Transaction not found on devnet (yet)." };
+    return {
+      ...base,
+      confirmationStatus,
+      reason: "Finalized transaction data is not available from devnet RPC yet.",
+    };
   }
   if (tx.meta?.err) {
-    return { ...base, slot: tx.slot, reason: `Transaction failed on-chain: ${JSON.stringify(tx.meta.err)}` };
+    return {
+      ...base,
+      slot: tx.slot,
+      confirmationStatus,
+      reason: `Transaction failed on-chain: ${JSON.stringify(tx.meta.err)}`,
+    };
   }
-  // The lookup used commitment "confirmed": a returned transaction is
-  // at least confirmed (web3.js v1 exposes no confirmationStatus on the
-  // meta object, so the requested commitment is what we report).
-  const status = "confirmed";
 
   // Decode the memo instruction: find the instruction whose program is
   // the Memo program and parse its data as our JSON payload.
@@ -185,8 +216,8 @@ export async function verifyProofTx(
   // Fallback: raw getTransaction + an inline base58 decoder (no new dep).
   let memoJson: string | null = null;
   try {
-    const parsedTx = await devnetConnection().getParsedTransaction(signature, {
-      commitment: "confirmed",
+    const parsedTx = await connection.getParsedTransaction(signature, {
+      commitment: "finalized",
       maxSupportedTransactionVersion: 0,
     });
     if (parsedTx) {
@@ -224,13 +255,13 @@ export async function verifyProofTx(
     }
   }
   if (!memoJson) {
-    return { ...base, slot: tx.slot, confirmationStatus: status, reason: "No Memo program instruction found in this transaction." };
+    return { ...base, slot: tx.slot, confirmationStatus, reason: "No Memo program instruction found in this transaction." };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(memoJson);
   } catch {
-    return { ...base, slot: tx.slot, confirmationStatus: status, reason: "Memo data is not valid JSON." };
+    return { ...base, slot: tx.slot, confirmationStatus, reason: "Memo data is not valid JSON." };
   }
   const p = parsed as Record<string, unknown>;
   const protocolMatches =
@@ -244,7 +275,7 @@ export async function verifyProofTx(
     ...base,
     verified,
     slot: tx.slot,
-    confirmationStatus: status,
+    confirmationStatus,
     memoHash,
     memoReportId,
     hashMatches,
