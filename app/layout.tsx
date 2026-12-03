@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
@@ -19,7 +20,7 @@ export const metadata: Metadata = {
     "Discover. Analyze. Verify. Publish. Is a Solana token's rally backed by real liquidity? PoolSignal scores new pools on liquidity survival, market quality, and hype gap — grounded in CoinGecko data.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full bg-bg font-sans text-text">
