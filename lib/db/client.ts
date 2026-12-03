@@ -34,13 +34,43 @@ export async function checkPgConnection(): Promise<{
   if (!pool) return { configured: false, healthy: false, error: null };
 
   try {
-    await pool.query("SELECT 1");
-    return { configured: true, healthy: true, error: null };
-  } catch (error) {
+    const result = await pool.query<{
+      pools_table: boolean;
+      snapshots_table: boolean;
+      heartbeats_table: boolean;
+      jobs_table: boolean;
+      report_payload_column: boolean;
+    }>(
+      `SELECT
+         to_regclass('public.pools') IS NOT NULL AS pools_table,
+         to_regclass('public.pool_snapshots') IS NOT NULL AS snapshots_table,
+         to_regclass('public.worker_heartbeats') IS NOT NULL AS heartbeats_table,
+         to_regclass('public.job_runs') IS NOT NULL AS jobs_table,
+         EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'reports'
+             AND column_name = 'report_json'
+         ) AS report_payload_column`,
+    );
+    const checks = result.rows[0];
+    const healthy = Boolean(
+      checks?.pools_table &&
+      checks.snapshots_table &&
+      checks.heartbeats_table &&
+      checks.jobs_table &&
+      checks.report_payload_column,
+    );
+    return {
+      configured: true,
+      healthy,
+      error: healthy ? null : "Required PoolSignal 2.0 migrations are not fully applied.",
+    };
+  } catch {
     return {
       configured: true,
       healthy: false,
-      error: error instanceof Error ? error.message : "Database connection failed",
+      error: "Database connection failed.",
     };
   }
 }
