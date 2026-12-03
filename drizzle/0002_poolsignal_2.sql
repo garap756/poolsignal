@@ -8,6 +8,28 @@ BEGIN;
 ALTER TABLE pool_snapshots
   ADD COLUMN IF NOT EXISTS dedupe_key VARCHAR(96);
 
+-- Backfill one canonical key per pool/minute. If older data already has
+-- duplicates in one minute, only the first gets a key; remaining legacy
+-- rows stay readable while all new inserts are protected by the unique key.
+WITH ranked_snapshots AS (
+  SELECT
+    s.id,
+    p.address || ':' ||
+      to_char(date_trunc('minute', s.fetched_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD"T"HH24:MI') AS dedupe_key,
+    row_number() OVER (
+      PARTITION BY p.address, date_trunc('minute', s.fetched_at AT TIME ZONE 'UTC')
+      ORDER BY s.fetched_at ASC, s.id ASC
+    ) AS row_num
+  FROM pool_snapshots s
+  JOIN pools p ON p.id = s.pool_id
+  WHERE s.dedupe_key IS NULL
+)
+UPDATE pool_snapshots s
+SET dedupe_key = ranked_snapshots.dedupe_key
+FROM ranked_snapshots
+WHERE s.id = ranked_snapshots.id
+  AND ranked_snapshots.row_num = 1;
+
 CREATE UNIQUE INDEX IF NOT EXISTS pool_snapshots_dedupe_key_uidx
   ON pool_snapshots (dedupe_key);
 
