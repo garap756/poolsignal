@@ -26,41 +26,52 @@ migration.
 - Added CI for lint, TypeScript, unit tests, and production build.
 - Pool detail now renders completeness, source trust, and freshness as
   separate Data Confidence components.
-- Added additive Drizzle schema and SQL migration for job history, worker
+- Added additive Drizzle schema and SQL migrations for job history, worker
   heartbeats, score fingerprints, snapshot dedupe keys, report evidence,
   alert events, and token-pool migration records.
-- Health now reports collector recency, job-auth readiness, and the current
-  local-file persistence limitation. It reports degraded until the database
-  adapter is actually wired.
+- Added a lazy PostgreSQL pool, database-backed snapshot/registry/report
+  adapters, persisted collector heartbeats and job-run records, and a
+  Postgres advisory lock around collector execution. JSON files remain the
+  explicit local-development backend when DATABASE_URL is absent.
+- Research generation now stores the numeric evidence facts consumed by the
+  agents in the same transaction as its report.
+- Proof preparation now requires a published, validation-passed report;
+  on-chain proof verification requires a finalized devnet transaction.
+- Health checks the required database tables/migration marker, collector
+  recency, and production job-auth readiness.
 
 ## Important unfinished P0 work
 
-The schema is groundwork, not a completed database migration of application
-stores. The existing collector registry, snapshot history, and research report
-store still use files under `data/`. Setting `DATABASE_URL` does not change
-that behavior. Do not treat this tranche as production-ready persistence.
+The main application stores now switch to Postgres when DATABASE_URL is
+configured. Before turning this on for a populated installation, back up the
+database and migrate any needed local `data/*.json` / `snapshots.jsonl`
+history separately. This tranche does not contain an automatic JSONL import
+or backfill tool.
 
 Still required before P0 can be accepted:
 
-1. Implement and test Drizzle/Postgres adapters for pools, snapshots, registry,
-   collector/job runs, reports, and report evidence; retain JSON stores only as
-   an explicit local-development adapter.
-2. Add transactional collector locking, database-side idempotent upserts using
-   `pool_snapshots.dedupe_key`, and heartbeat/job-run updates.
-3. Connect monitoring to actual Postgres connectivity and persisted worker
-   heartbeats; distinguish configuration from a successful database probe.
-4. Make the research evidence bundle and report lifecycle use persisted rows.
-5. Restrict proof preparation to published, validation-passed reports and
-   tighten on-chain finality checks before marking a proof verified.
-6. Run all tests and a staging smoke test with real Postgres, CoinGecko and
-   Solana devnet configuration.
+1. Run and pass CI (lint, TypeScript, unit tests, production build) against the
+   complete feature branch; connector writes are not a substitute for runtime
+   execution.
+2. Add a controlled import/backfill path for any local JSONL/registry/report
+   data that must be retained.
+3. Run staging integration tests against a real Postgres/Supabase database,
+   including duplicate snapshots, two overlapping collector requests, report
+   evidence round-trip, and database outage behavior.
+4. Validate the GitHub scheduled workflow with real Vercel variables/secrets
+   and confirm the 15-minute cadence stays within CoinGecko quotas.
+5. Add a migration/version marker and operational rollback procedure for
+   future schema revisions.
+6. Run a full research-to-publish-to-finalized-proof smoke test on devnet.
 
 ## Migration
 
-Apply only after `drizzle/0001_phase1.sql` has been applied:
+Apply migrations in order: `0001_phase1.sql`, `0002_poolsignal_2.sql`,
+then `0003_store_adapters.sql`:
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_poolsignal_2.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0003_store_adapters.sql
 ```
 
 The migration is additive and idempotent for its DDL objects. Back up the
