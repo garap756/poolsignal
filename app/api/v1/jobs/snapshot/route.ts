@@ -6,21 +6,21 @@
 // in production cadence. Each run costs ~36 CoinGecko calls and stops
 // early (partial) on a 429 instead of hammering the API.
 //
-// Auth: when POOLSIGNAL_JOB_SECRET is set, POST requires the same value
-// as the `x-job-secret` header or `?secret=` query param (401 otherwise).
-// With no secret configured the route is open — local dev only.
+// Auth: production requires POOLSIGNAL_JOB_SECRET in the x-job-secret
+// header. No query-string secrets (URLs are commonly copied into logs).
+// Local development remains open when no secret is configured.
 
 import { connection } from "next/server";
 import { fail, ok } from "@/lib/api/response";
 import { collectSnapshots, type CollectMode } from "@/lib/survival/collector";
 import { loadCollectorState } from "@/lib/survival/registry";
+import { isJobRequestAuthorized } from "@/lib/security/job-auth";
 
 function authorized(req: Request): boolean {
-  const secret = process.env.POOLSIGNAL_JOB_SECRET;
-  if (!secret) return true; // dev default: open
-  const url = new URL(req.url);
-  return (
-    req.headers.get("x-job-secret") === secret || url.searchParams.get("secret") === secret
+  return isJobRequestAuthorized(
+    req.headers,
+    process.env.POOLSIGNAL_JOB_SECRET,
+    process.env.NODE_ENV,
   );
 }
 
