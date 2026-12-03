@@ -11,7 +11,9 @@
     "test:watch": "vitest",
     "smoke:coingecko": "tsx scripts/smoke-coingecko.ts",
     "collect:snapshots": "tsx scripts/collect-snapshots.ts",
+    "import:jsonl": "tsx scripts/import-jsonl.ts",
     "smoke:proof": "tsx scripts/proof-smoke-devnet.ts",
+    "smoke:proof:e2e": "tsx scripts/proof-e2e-devnet.ts",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push"
   },

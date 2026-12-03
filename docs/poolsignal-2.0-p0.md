@@ -24,6 +24,36 @@ migration.
   execution and response validation. It calls the existing collector endpoint;
   it does not run until this workflow is on the default branch.
 - Added CI for lint, TypeScript, unit tests, and production build.
+- Added a Data Pipeline Monitor page (`/pipeline`, linked in the nav) that
+  renders the same status the health endpoint reports — collector state and
+  staleness, persistence mode, job-auth readiness, CoinGecko plan — plus the
+  exact setup steps to fix a degraded pipeline. The status logic lives in
+  `lib/system/pipeline-status.ts`, shared by the health route and the page.
+- Added a controlled import/backfill path for local history:
+  `npm run import:jsonl` (`scripts/import-jsonl.ts`, `--dry-run` supported)
+  replays `data/snapshots.jsonl`, `data/pool-registry.json`,
+  `data/reports.json`, and `data/collector-state.json` through the store
+  adapters into Postgres. Idempotent by construction (snapshot dedupe key,
+  registry earliest-first-seen, report upsert by id; collector state only
+  when the target never recorded a run). Refuses to run without DATABASE_URL.
+  Dry-run verified against real local history: 25 snapshots, 20 pools,
+  1 report, collector state.
+- Full research → publish → finalized-proof chain verified on devnet
+  (`scripts/proof-e2e-devnet.ts`, `npm run smoke:proof:e2e`): generate →
+  approve → publish → prepare → memo tx finalized → API verify true
+  (tx 2uqZjSLNH34Cv6npBZ15znRM3KQQ8iuGTAquhp8JdztC2BNdBRE2znyPCBh6dWMLjxivkpWLf5xaFJpcG4XaLEvo,
+  slot 529087954, report 61f2da96-5edb-4906-a9d1-356b5f6726d6, 3 Dec 2026).
+  The 2.0 prepare gate (unknown/unpublished report → 404/409) is checked
+  first in the same script. This run also fixed two validator bugs it
+  exposed (see below).
+- Fixed two evidence-validator bugs found by the e2e run: (1) the free-text
+  number scan treated formula versions as measurements — "v1.1.0" was
+  flagged as number 1.1 (v1.0.0 passed only because 1.0 == 1); versions
+  are now stripped like timestamps and base58 ids. (2) a fall described
+  with the absolute value of a negative fact ("fell 11.8%" vs evidence
+  -11.78) was rejected; the scan now matches magnitudes too. Regression
+  tests added, including a negative control (a 42% fall against -11.78%
+  evidence is still rejected).
 - Pool detail now renders completeness, source trust, and freshness as
   separate Data Confidence components.
 - Added additive Drizzle schema and SQL migrations for job history, worker
@@ -52,17 +82,27 @@ Still required before P0 can be accepted:
 
 1. Run and pass CI (lint, TypeScript, unit tests, production build) against the
    complete feature branch; connector writes are not a substitute for runtime
-   execution.
-2. Add a controlled import/backfill path for any local JSONL/registry/report
-   data that must be retained.
+   execution. — DONE for the current tip: local tsc/lint/101 tests/build all
+   green, GitHub `verify` check green, Vercel preview READY (see Phase 5b
+   notes in the goal file). Re-verify after every new push.
+2. ~~Add a controlled import/backfill path for any local JSONL/registry/report
+   data that must be retained.~~ DONE — `npm run import:jsonl` (see above);
+   dry-run verified, real import still needs DATABASE_URL.
 3. Run staging integration tests against a real Postgres/Supabase database,
    including duplicate snapshots, two overlapping collector requests, report
-   evidence round-trip, and database outage behavior.
+   evidence round-trip, and database outage behavior. — BLOCKER: no
+   DATABASE_URL exists yet; creating the database is a user step.
 4. Validate the GitHub scheduled workflow with real Vercel variables/secrets
-   and confirm the 15-minute cadence stays within CoinGecko quotas.
+   and confirm the 15-minute cadence stays within CoinGecko quotas. —
+   BLOCKER: needs merge to the default branch + GitHub variable
+   POOLSIGNAL_BASE_URL + secret POOLSIGNAL_JOB_SECRET + the same secret as
+   a Vercel production env var.
 5. Add a migration/version marker and operational rollback procedure for
-   future schema revisions.
-6. Run a full research-to-publish-to-finalized-proof smoke test on devnet.
+   future schema revisions. — PARTIAL: `pool_migrations` table is checked
+   by `checkPgConnection` and the rollback procedure is documented below;
+   a per-migration version marker row is not yet written by the migrations.
+6. ~~Run a full research-to-publish-to-finalized-proof smoke test on devnet.~~
+   DONE — `npm run smoke:proof:e2e` passes (see above).
 
 ## Migration
 

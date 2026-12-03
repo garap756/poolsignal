@@ -51,6 +51,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Link href="/proof" className="text-text hover:text-primary">
                 Proof
               </Link>
+              <Link href="/pipeline" className="text-text hover:text-primary">
+                Pipeline
+              </Link>
               <Link
                 href="/api/v1/system/health"
                 className="rounded border border-white/15 px-2 py-1 font-mono text-xs text-muted hover:text-text"
