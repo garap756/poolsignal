@@ -39,6 +39,11 @@ export async function checkPgConnection(): Promise<{
       snapshots_table: boolean;
       heartbeats_table: boolean;
       jobs_table: boolean;
+      migration_table: boolean;
+      alerts_table: boolean;
+      evidence_table: boolean;
+      snapshot_dedupe_column: boolean;
+      score_fingerprint_column: boolean;
       report_payload_column: boolean;
     }>(
       `SELECT
@@ -46,6 +51,21 @@ export async function checkPgConnection(): Promise<{
          to_regclass('public.pool_snapshots') IS NOT NULL AS snapshots_table,
          to_regclass('public.worker_heartbeats') IS NOT NULL AS heartbeats_table,
          to_regclass('public.job_runs') IS NOT NULL AS jobs_table,
+         to_regclass('public.pool_migrations') IS NOT NULL AS migration_table,
+         to_regclass('public.alerts') IS NOT NULL AS alerts_table,
+         to_regclass('public.report_evidence') IS NOT NULL AS evidence_table,
+         EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'pool_snapshots'
+             AND column_name = 'dedupe_key'
+         ) AS snapshot_dedupe_column,
+         EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'signals'
+             AND column_name = 'score_snapshot_id'
+         ) AS score_fingerprint_column,
          EXISTS (
            SELECT 1 FROM information_schema.columns
            WHERE table_schema = 'public'
@@ -59,6 +79,11 @@ export async function checkPgConnection(): Promise<{
       checks.snapshots_table &&
       checks.heartbeats_table &&
       checks.jobs_table &&
+      checks.migration_table &&
+      checks.alerts_table &&
+      checks.evidence_table &&
+      checks.snapshot_dedupe_column &&
+      checks.score_fingerprint_column &&
       checks.report_payload_column,
     );
     return {
