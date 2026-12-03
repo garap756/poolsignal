@@ -10,7 +10,14 @@ const globalForPool = globalThis as typeof globalThis & {
  * does not open a database connection.
  */
 export function getPgPool(): Pool | null {
-  const connectionString = process.env.DATABASE_URL;
+  // Prefer the direct (unpooled) connection when the host provides one.
+  // Neon/Vercel sets DATABASE_URL to a transaction-mode pooler, and the
+  // session-level advisory lock in acquirePgAdvisoryLock is released at
+  // transaction end under transaction pooling, so the collector guard
+  // would silently stop working. A direct connection keeps session
+  // semantics; fall back to DATABASE_URL where no unpooled URL exists.
+  const connectionString =
+    process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL;
   if (!connectionString) return null;
 
   if (!globalForPool.__poolSignalPgPool) {
