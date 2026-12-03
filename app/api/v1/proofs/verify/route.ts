@@ -33,6 +33,20 @@ export async function POST(req: Request) {
   if (!report) {
     return fail(404, "NOT_FOUND", `No report with id "${reportId}".`);
   }
+  if (report.status !== "published") {
+    return fail(
+      409,
+      "INVALID_STATUS",
+      "Proof verification is available only for published reports.",
+    );
+  }
+  if (!report.validationPassed || !report.validation.passed) {
+    return fail(
+      422,
+      "VALIDATION_FAILED",
+      "A report that failed evidence validation cannot be verified as a PoolSignal proof.",
+    );
+  }
   try {
     const result = await verifyProofTx(report, signature);
     if (result.verified) {
