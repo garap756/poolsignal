@@ -85,6 +85,13 @@ Still required before P0 can be accepted:
    execution. — DONE for the current tip: local tsc/lint/101 tests/build all
    green, GitHub `verify` check green, Vercel preview READY (see Phase 5b
    notes in the goal file). Re-verify after every new push.
+   CI note (3 Dec 2026): the first `verify` run on this tip failed at the
+   Install dependencies step (`npm install --legacy-peer-deps`) although
+   the diff vs the previous green tip changes no dependency — the
+   lockfile-less install is non-deterministic (the same step also failed
+   once in a local sandbox, then succeeded on a clean retry). If install
+   flakes again, pinning the exact tree with a package-lock.json is the
+   remaining fix, even though this tranche deliberately removed it.
 2. ~~Add a controlled import/backfill path for any local JSONL/registry/report
    data that must be retained.~~ DONE — `npm run import:jsonl` (see above);
    dry-run verified, real import still needs DATABASE_URL.
