@@ -70,12 +70,18 @@ Apply migrations in order: `0001_phase1.sql`, `0002_poolsignal_2.sql`,
 then `0003_store_adapters.sql`:
 
 ```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0001_phase1.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_poolsignal_2.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0003_store_adapters.sql
 ```
 
-The migration is additive and idempotent for its DDL objects. Back up the
-database first and inspect the migration on staging before production.
+The migrations are additive and idempotent for their DDL objects. Back up the
+database first and inspect them on staging before production.
+
+Use a direct PostgreSQL URL or a session-mode pooler for `DATABASE_URL`.
+The collector holds a session-level advisory lock for the full run; a
+transaction-mode pooler may not preserve session affinity and must not be used
+for that worker connection.
 
 ## Scheduled collector setup
 
