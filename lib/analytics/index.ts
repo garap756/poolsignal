@@ -47,9 +47,9 @@ export interface PoolScoreSet {
   formula_version: string;
   calculated_at: string;
   /**
-   * Content id of this scored snapshot: hash of pool address + pool
-   * fetchedAt + formula version + peer group id + OHLCV points present +
-   * reserve change. Same inputs -> same id; any input change -> new id.
+   * Content id of the full scoring input set. It includes metric values,
+   * source, age/freshness inputs, OHLCV values, reserve change, formula,
+   * and canonical peer-group id.
    */
   score_snapshot_id: string;
   /**
@@ -153,6 +153,7 @@ export function scorePool(
     { priceChange24hPct: pool.priceChange24hPct, lhs: lhs.value },
     ref,
   ), kind: SCORE_KINDS.hypeGap };
+  const sourceKind = options.sourceKind ?? (pool.source === "mock" ? "mock" : "live");
   const dc = { ...computeDC(
     {
       fieldsPresent: [
@@ -166,7 +167,7 @@ export function scorePool(
       fieldsTotal: 6,
       ohlcvPointsPresent: options.ohlcvPointsPresent ?? 0,
       ohlcvPointsRequested: options.ohlcvPointsRequested ?? 0,
-      sourceKind: options.sourceKind ?? (pool.source === "mock" ? "mock" : "live"),
+      sourceKind,
       dataAgeSeconds,
     },
     ref,
@@ -188,9 +189,26 @@ export function scorePool(
     score_snapshot_id: `ss_${sha16Hex({
       address: pool.address,
       fetchedAt: pool.fetchedAt,
+      source: pool.source,
       formula_version: FORMULA_VERSION,
       peer_group_id: peerGroup ? peerGroup.id : null,
+      poolInputs: {
+        priceUsd: pool.priceUsd,
+        reserveUsd: pool.reserveUsd,
+        volume24hUsd: pool.volume24hUsd,
+        fdvUsd: pool.fdvUsd,
+        marketCapUsd: pool.marketCapUsd,
+        priceChange24hPct: pool.priceChange24hPct,
+        poolCreatedAt: pool.poolCreatedAt,
+        txns24hBuys: pool.txns24hBuys,
+        txns24hSells: pool.txns24hSells,
+      },
+      sourceKind,
+      ageDays,
+      dataAgeSeconds,
+      hourlyVolumesUsd: options.hourlyVolumesUsd ?? [],
       ohlcvPointsPresent: options.ohlcvPointsPresent ?? 0,
+      ohlcvPointsRequested: options.ohlcvPointsRequested ?? 0,
       reserveChange24hPct: options.reserveChange24hPct ?? null,
     })}`,
     peer_group_id: peerGroup ? peerGroup.id : null,
