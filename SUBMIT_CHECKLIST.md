@@ -6,20 +6,23 @@ Listing: https://superteam.fun/earn/listing/long-tail-analytics-data-and-media-w
 
 ## Required by the listing
 
-- [ ] **Live app link** — Vercel deploy. STATUS: BLOCKED, Vercel account not
-  connected. User must connect Vercel at https://agent.meta.ai/connectors/connect/vercel,
-  then deploy (env vars needed on Vercel: `COINGECKO_API_KEY` — server-only,
-  `COINGECKO_API_BASE_URL=https://pro-api.coingecko.com/api/v3`,
-  optional `OPENROUTER_API_KEY` for LLM memos, optional `POOLSIGNAL_JOB_SECRET`).
-  Verify after deploy: `/api/v1/system/health`, `/pools`, `/survival` show live data.
+- [x] **Live app link** — https://poolsignal-garap756-7340s-projects.vercel.app
+  STATUS: LIVE 3 Dec 2026 ~22:16 WIB. Vercel project `poolsignal`
+  (prj_ZEr3Dbt5vCc43ayXo9nRGbpakBfG), production deploy from main
+  (commit b1c453a, dpl_5Caq4y1BTgkpXvyU7u4APyJZ8p6h, READY). Env vars set on
+  Vercel: `COINGECKO_API_KEY` (sensitive), `COINGECKO_API_BASE_URL`
+  (https://pro-api.coingecko.com/api/v3). SSO protection disabled so the
+  app is public. Verified live: `/api/v1/system/health` 200 (status ok,
+  CoinGecko Pro, key configured), `/` 200, `/api/v1/pools` 200 with live
+  Pro data. GitHub connected to Vercel (installation 188672331, repo
+  poolsignal only) — pushes to main auto-deploy.
 - [x] **Public GitHub repo** — https://github.com/garap756/poolsignal
   STATUS: text files pushed via GitHub App (see git log on the repo).
-  NOT YET ON GITHUB: `public/screenshots/*.png`, `app/favicon.ico`,
-  `package-lock.json`, `demo/poolsignal-demo.mp4` (17 MB) — the connector only
-  pushes UTF-8 text files, and `package-lock.json` (793 KB) exceeds the CLI
-  argument limit. Upload these via GitHub web UI (Add file → Upload files)
-  or a local `git push` from a machine with credentials. Until then the
-  README screenshot links 404 on GitHub (images exist in `public/screenshots/`).
+  Binary files uploaded via GitHub web UI 3 Dec 2026 ~22:01 WIB and
+  verified HTTP 200: `public/screenshots/*.png` (6 files), `app/favicon.ico`.
+  Still NOT on GitHub: `package-lock.json` (793 KB, exceeds CLI arg limit —
+  regenerates via `npm install`), `demo/poolsignal-demo.mp4` (17 MB —
+  upload to YouTube/Loom/X instead, not the repo).
 - [ ] **Demo video (max 3 minutes)** — FILE READY, NOT YET UPLOADED.
   `demo/poolsignal-demo.mp4` — 138.7s, 1280x900, H.264 + AAC, English TTS
   narration, real app screenshots (no slides). Upload to YouTube / Loom / X
